@@ -43,7 +43,19 @@ type spec struct {
 	// HostFilesDir is the directory mirroring the host's resolv.conf and
 	// hosts (see hostMirror).
 	HostFilesDir string
+	// AgentDir, if set, holds the agent socket, bound at agentMount.
+	AgentDir string
 }
+
+// agentMount is where containers see the agent's socket directory, and
+// AgentSocket the socket in it (also in $RAMEKIN_AGENT_SOCKET): an HTTP API
+// for the app, e.g. to drive the board's LEDs (see agent.LEDs).
+const (
+	agentMount  = "/.ramekin/agent"
+	AgentSocket = agentMount + "/agent.sock"
+	// AgentSocketName is the socket's name in Runtime.AgentDir.
+	AgentSocketName = "agent.sock"
+)
 
 // MaybeInit must be called first thing in main. When the process was started
 // as a container init it sets up the container and execs the workload; it
@@ -66,6 +78,9 @@ type Runtime struct {
 	Cfg     config.Container
 	DataDir string
 	Output  io.Writer // receives container stdout and stderr
+	// AgentDir, if set, is the host directory holding the agent socket
+	// (AgentSocketName), which containers see at AgentSocket.
+	AgentDir string
 }
 
 // Start launches image and returns once the container process exists.
@@ -84,6 +99,10 @@ func (r *Runtime) Start(image string) (*Process, error) {
 		Hostname:    r.Cfg.Hostname,
 		Command:     r.Cfg.Command,
 		TmpfsSizeMB: r.Cfg.TmpfsSizeMB,
+	}
+	if r.AgentDir != "" {
+		s.AgentDir = r.AgentDir
+		s.Env = append(s.Env, "RAMEKIN_AGENT_SOCKET="+AgentSocket)
 	}
 	for k, v := range r.Cfg.Env {
 		s.Env = append(s.Env, k+"="+v)

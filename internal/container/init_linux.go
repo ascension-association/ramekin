@@ -167,6 +167,11 @@ func populate(root string, s *spec) error {
 			return err
 		}
 	}
+	if s.AgentDir != "" {
+		if err := bindMount(root, config.Bind{Src: s.AgentDir, Dst: agentMount}); err != nil {
+			return err
+		}
+	}
 	if s.HostFilesDir != "" {
 		return linkHostFiles(root, s.HostFilesDir, s.Binds)
 	}

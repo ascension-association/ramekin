@@ -44,6 +44,25 @@ ramekin --dashboard                         # http://127.0.0.1:8099/, opened in 
 
 What each device card shows, switching versions, and how the dashboard stays secure are covered in [Ship to a fleet of devices](https://github.com/ascension-association/ramekin/wiki/Ship-to-a-fleet-of-devices#fleet-dashboard).
 
+## Board LEDs for your app
+
+Containers see `/sys` read-only, so an app can't drive the board's LEDs
+directly. Instead, ramekind serves a small HTTP API on a Unix socket in the
+container, at the path in `$RAMEKIN_AGENT_SOCKET`
+(`/.ramekin/agent/agent.sock`). It isn't on the network.
+
+```sh
+curl --unix-socket "$RAMEKIN_AGENT_SOCKET" http://agent/v1/leds
+# [{"name":"green:lan","mode":"default"},{"name":"red:power","mode":"default"}]
+curl --unix-socket "$RAMEKIN_AGENT_SOCKET" -X PUT -d '{"mode":"blink"}' http://agent/v1/leds/red:power
+```
+
+LED names are the board's (`/sys/class/leds`). `mode` is `default` (what
+the board does on its own, e.g. a heartbeat), `on`, `off` or `blink` (fast).
+ramekind puts every LED back to `default` whenever the app starts or stops,
+so a crashed app can't leave one lit. Firmware with ramekind v0.3.15 or
+later has this API; on older firmware the variable isn't set.
+
 ## Learn more
 
 Guides and reference live in the [wiki](https://github.com/ascension-association/ramekin/wiki). You don't need any of them to get started.

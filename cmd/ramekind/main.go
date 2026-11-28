@@ -98,14 +98,36 @@ func main() {
 		logger.Printf("WARNING: %v", err)
 	}
 
-	rt := &container.Runtime{Cfg: cfg.Container, DataDir: cfg.DataDir, Output: logs}
+	// The agent socket: an API for the app, inside its container only. /tmp
+	// is a tmpfs on gokrazy.
+	leds := agent.NewLEDs("/sys/class/leds", logger)
+	agentDir := filepath.Join(os.TempDir(), "ramekin-agent")
+	if ln, err := agent.ListenAgentSocket(filepath.Join(agentDir, container.AgentSocketName)); err != nil {
+		logger.Printf("WARNING: agent socket: %v (the app can't use the board's LEDs)", err)
+		agentDir = ""
+	} else {
+		go func() {
+			if err := agent.ServeAgentSocket(ln, leds.Handler()); err != nil {
+				logger.Printf("agent socket: %v", err)
+			}
+		}()
+	}
+
+	rt := &container.Runtime{Cfg: cfg.Container, DataDir: cfg.DataDir, Output: logs, AgentDir: agentDir}
 	sup, err := agent.NewSupervisor(agent.SupervisorOptions{
 		DataDir: cfg.DataDir,
 		Start: func(image string) (agent.Process, error) {
+			// Each start of the app finds the LEDs as the board has them, and
+			// they go back to that when it stops.
+			leds.RestoreAll()
 			p, err := rt.Start(image)
 			if err != nil {
 				return nil, err
 			}
+			go func() {
+				<-p.Done()
+				leds.RestoreAll()
+			}()
 			return p, nil
 		},
 		Verify: func(ctx context.Context, image string) error {
