@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"github.com/ascension-association/ramekin/internal/keys"
 	"os"
 	"path/filepath"
 	"testing"
@@ -92,5 +93,26 @@ func TestPrimaryRootFS(t *testing.T) {
 	}
 	if _, err := PrimaryRootFS(newSIF(t, sif.FsEncryptedSquashfs)); err == nil {
 		t.Fatal("encrypted rootfs accepted")
+	}
+}
+
+// Images signed with a project's hybrid key (its ECDSA P-384 half) verify
+// with its public key, as devices check them.
+func TestSignVerifyHybrid(t *testing.T) {
+	ctx := context.Background()
+	path := newSIF(t, sif.FsSquash)
+	s, v, _, err := keys.NewHybrid()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Sign(ctx, path, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(ctx, path, v); err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	_, other, _, _ := keys.NewHybrid()
+	if err := Verify(ctx, path, other); err == nil {
+		t.Fatal("verified with another project's key")
 	}
 }

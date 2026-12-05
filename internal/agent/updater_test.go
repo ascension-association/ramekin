@@ -3,10 +3,6 @@ package agent
 import (
 	"bytes"
 	"context"
-	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -20,8 +16,8 @@ import (
 	"time"
 
 	"filippo.io/age"
-	"github.com/sigstore/sigstore/pkg/signature"
 
+	"github.com/ascension-association/ramekin/internal/keys"
 	"github.com/ascension-association/ramekin/internal/manifest"
 )
 
@@ -32,21 +28,20 @@ type channelHost struct {
 	files   map[string][]byte
 	status  []DeviceStatus
 	srv     *httptest.Server
-	signer  signature.SignerVerifier
-	id      *age.X25519Identity
+	signer  *keys.HybridSigner
+	verify  *keys.HybridVerifier
+	pubPEM  []byte
+	id      *age.HybridIdentity
 	serials int64
 }
 
-func (h *channelHost) signerPublic() crypto.PublicKey {
-	pk, _ := h.signer.PublicKey()
-	return pk
-}
-
 func newChannelHost(t *testing.T) *channelHost {
-	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	sv, _ := signature.LoadECDSASignerVerifier(k, crypto.SHA256)
-	id, _ := age.GenerateX25519Identity()
-	h := &channelHost{files: map[string][]byte{}, signer: sv, id: id}
+	s, v, pub, err := keys.NewHybrid()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := age.GenerateHybridIdentity()
+	h := &channelHost{files: map[string][]byte{}, signer: s, verify: v, pubPEM: pub, id: id}
 	h.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -100,7 +95,7 @@ func TestUpdaterHTTPS(t *testing.T) {
 	h := newChannelHost(t)
 	rt := &fakeRuntime{}
 	sup := newSup(t, t.TempDir(), rt)
-	u := &Updater{Sup: sup, URL: h.srv.URL + "/channels/", Channel: "stable", Verifier: h.signer, Identity: h.id,
+	u := &Updater{Sup: sup, URL: h.srv.URL + "/channels/", Channel: "stable", Verifier: h.verify, Identity: h.id,
 		Interval: time.Hour, Device: "dev1", StatusURL: h.srv.URL + "/status", Log: sup.o.Log}
 
 	// Nothing published yet is not an error.

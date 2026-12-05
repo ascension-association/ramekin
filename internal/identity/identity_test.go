@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,5 +114,27 @@ func TestHardwareID(t *testing.T) {
 	write("sys/firmware/devicetree/base/serial-number", "c1a2b3\x00")
 	if got := hardwareID(root); got != "dt:c1a2b3" {
 		t.Fatal(got)
+	}
+}
+
+// Devices sign with ML-DSA-87; Ed25519 keys from before are refused.
+func TestDeviceSignature(t *testing.T) {
+	id, err := Ensure(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := []byte(`{"name":"kitchen"}`)
+	if err := Verify(id.PublicKey(), b, id.Sign(b)); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if err := Verify(id.PublicKey(), []byte(`{"name":"other"}`), id.Sign(b)); err == nil {
+		t.Error("verified a signature over other bytes")
+	}
+	old := base64.StdEncoding.EncodeToString(make([]byte, 32)) // an Ed25519 key's size
+	if err := Verify(old, b, id.Sign(b)); err == nil || !strings.Contains(err.Error(), "claimed again") {
+		t.Errorf("an Ed25519 key: %v", err)
+	}
+	if !strings.HasPrefix(id.Age.Recipient().String(), "age1pq1") {
+		t.Errorf("age recipient %q isn't post-quantum", id.Age.Recipient())
 	}
 }

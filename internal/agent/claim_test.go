@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"filippo.io/age"
-	"github.com/sigstore/sigstore/pkg/cryptoutils"
 
 	"github.com/ascension-association/ramekin/internal/config"
 	"github.com/ascension-association/ramekin/internal/identity"
@@ -29,7 +28,7 @@ func TestClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	claimed := make(chan struct{}, 1)
-	c := &Claimer{Identity: id, Verifier: h.signer, HardwareID: "dt:A", GokrazyPasswordPath: filepath.Join(dir, "gokr-pw.txt"),
+	c := &Claimer{Identity: id, Verifier: h.verify, HardwareID: "dt:A", GokrazyPasswordPath: filepath.Join(dir, "gokr-pw.txt"),
 		Claimed: func() { claimed <- struct{}{} }, Log: log.New(io.Discard, "", 0)}
 	api := &API{Sup: newSup(t, dir, &fakeRuntime{}), Claim: c}
 	srv := httptest.NewServer(api.Handler())
@@ -92,11 +91,11 @@ func TestClaimOfficialFirmware(t *testing.T) {
 	if !info.NeedsSettings {
 		t.Fatal("official firmware didn't ask for settings")
 	}
-	pub, _ := cryptoutils.MarshalPublicKeyToPEM(h.signerPublic())
+	pub := h.pubPEM
 	rec, _ := manifest.Seal(identity.Record{Name: "kitchen", PublicKey: info.PublicKey, AgeRecipient: info.AgeRecipient, HardwareID: "dt:A"}, h.signer)
 	// The project's fleet key, encrypted to the device's own age key.
-	fleet, _ := age.GenerateX25519Identity()
-	devRcpt, _ := age.ParseX25519Recipient(info.AgeRecipient)
+	fleet, _ := age.GenerateHybridIdentity()
+	devRcpt, _ := age.ParseHybridRecipient(info.AgeRecipient)
 	var encFleet bytes.Buffer
 	w, _ := age.Encrypt(&encFleet, devRcpt)
 	io.WriteString(w, fleet.String())
@@ -127,10 +126,10 @@ func TestPutSettings(t *testing.T) {
 	h := newChannelHost(t)
 	dir := t.TempDir()
 	var saved *config.Settings
-	store := &SettingsStore{FromDevice: true, Verifier: h.signer, Save: func(s config.Settings) error { saved = &s; return nil }, Restart: func() {}}
+	store := &SettingsStore{FromDevice: true, Verifier: h.verify, Save: func(s config.Settings) error { saved = &s; return nil }, Restart: func() {}}
 	// The API's own Verifier is the firmware key; settings use the project's.
 	fwKey := newChannelHost(t)
-	srv := httptest.NewServer((&API{Sup: newSup(t, dir, &fakeRuntime{}), Token: "tok", Verifier: fwKey.signer, Settings: store}).Handler())
+	srv := httptest.NewServer((&API{Sup: newSup(t, dir, &fakeRuntime{}), Token: "tok", Verifier: fwKey.verify, Settings: store}).Handler())
 	defer srv.Close()
 	put := func(body []byte) int {
 		req, _ := http.NewRequest(http.MethodPut, srv.URL+"/v1/settings", bytes.NewReader(body))
@@ -141,7 +140,7 @@ func TestPutSettings(t *testing.T) {
 		}
 		return resp.StatusCode
 	}
-	pub, _ := cryptoutils.MarshalPublicKeyToPEM(h.signerPublic())
+	pub := h.pubPEM
 	s := config.Settings{SigningPubKey: string(pub), Health: config.Health{HTTP: "http://127.0.0.1/"}}
 	other := newChannelHost(t)
 	forged, _ := manifest.Seal(s, other.signer)
@@ -166,7 +165,7 @@ func TestRelease(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o600)
 	}
 	var restarted atomic.Bool
-	rl := &Releaser{Name: "kitchen", Verifier: h.signer, DataDir: dir, Stop: func() {}, Restart: func() { restarted.Store(true) }, Log: log.New(io.Discard, "", 0)}
+	rl := &Releaser{Name: "kitchen", Verifier: h.verify, DataDir: dir, Stop: func() {}, Restart: func() { restarted.Store(true) }, Log: log.New(io.Discard, "", 0)}
 	srv := httptest.NewServer((&API{Sup: newSup(t, t.TempDir(), &fakeRuntime{}), Token: "tok", Release: rl}).Handler())
 	defer srv.Close()
 	del := func(req ReleaseRequest, s *channelHost) int {

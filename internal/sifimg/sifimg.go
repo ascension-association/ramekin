@@ -1,6 +1,8 @@
 // Package sifimg signs, verifies and inspects SIF images without needing the
-// apptainer binary. Signatures are DSSE envelopes, interoperable with
-// `apptainer sign --key` and `apptainer verify --key`.
+// apptainer binary. Signatures are DSSE envelopes, the format `apptainer
+// sign` uses; with ramekin's ECDSA P-384 keys they're over SHA-384, which
+// `apptainer verify --key` (SHA-256 only) doesn't check, so use `ramekin
+// verify`.
 package sifimg
 
 import (

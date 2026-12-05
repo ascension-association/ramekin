@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ascension-association/ramekin/internal/keys"
 	"github.com/sigstore/sigstore/pkg/signature"
 )
 
@@ -55,7 +56,10 @@ type Part struct {
 
 type Envelope struct {
 	Payload   []byte `json:"payload"`   // JSON-encoded Manifest
-	Signature []byte `json:"signature"` // over Payload
+	Signature []byte `json:"signature"` // over Payload, ECDSA P-384
+	// SignatureMLDSA is the ML-DSA-87 signature over Payload: project keys
+	// are hybrid (see keys.HybridSigner), and both signatures are required.
+	SignatureMLDSA []byte `json:"signature_mldsa,omitempty"`
 }
 
 func Sign(m *Manifest, s signature.Signer) ([]byte, error) {
@@ -81,7 +85,13 @@ func Seal(v any, s signature.Signer) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return json.MarshalIndent(Envelope{Payload: payload, Signature: sig}, "", "  ")
+	env := Envelope{Payload: payload, Signature: sig}
+	if h, ok := s.(*keys.HybridSigner); ok {
+		if env.SignatureMLDSA, err = h.SignPQ(payload); err != nil {
+			return nil, err
+		}
+	}
+	return json.MarshalIndent(env, "", "  ")
 }
 
 // OpenInto verifies an Envelope and decodes its payload into out.
@@ -95,6 +105,11 @@ func OpenInto(b []byte, v signature.Verifier, out any) error {
 	}
 	if err := v.VerifySignature(bytes.NewReader(env.Signature), bytes.NewReader(env.Payload)); err != nil {
 		return fmt.Errorf("signature: %w", err)
+	}
+	if h, ok := v.(*keys.HybridVerifier); ok {
+		if err := h.VerifyPQ(env.SignatureMLDSA, env.Payload); err != nil {
+			return err
+		}
 	}
 	if err := json.Unmarshal(env.Payload, out); err != nil {
 		return fmt.Errorf("payload: %w", err)

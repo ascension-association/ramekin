@@ -1,8 +1,11 @@
 // Package identity gives each device an identity that lives on its /perm
 // partition rather than in its OS image, so one image can serve a fleet.
 //
-// On first boot a device generates an Ed25519 key (to sign what it reports)
-// and an age key (to decrypt releases). When the workstation claims it, it
+// On first boot a device generates an ML-DSA-87 key (to sign what it
+// reports) and a post-quantum hybrid age key (to decrypt releases). They
+// replaced Ed25519 and X25519 keys, 256-bit curves the NSA's December 2026
+// advisory leaves off its approved list: a device with those (in files of
+// other names) makes new keys, and must be claimed again. When the workstation claims it, it
 // signs a Record with the project key binding the device's name to those
 // public keys and to the board's hardware serial. The device checks that
 // record at every start, so an edited record, or one copied from another
@@ -11,7 +14,7 @@ package identity
 
 import (
 	"bytes"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -32,35 +35,40 @@ import (
 // Record is what the workstation signs when it claims a device.
 type Record struct {
 	Name         string    `json:"name"`
-	PublicKey    string    `json:"public_key"` // Ed25519, base64
+	PublicKey    string    `json:"public_key"` // ML-DSA-87, base64
 	AgeRecipient string    `json:"age_recipient"`
 	HardwareID   string    `json:"hardware_id"`
 	ClaimedAt    time.Time `json:"claimed_at"`
 }
 
-// SignatureHeader carries a device's Ed25519 signature over a response or
-// report body, as base64.
+// SignatureHeader carries a device's ML-DSA-87 signature over a response
+// or report body, as base64.
 const SignatureHeader = "Ramekin-Signature"
 
 // Files in the identity directory (on /perm, readable only by root).
 const (
-	keyFile    = "device.key"  // Ed25519 seed, hex
-	ageFile    = "age.key"     // AGE-SECRET-KEY-1...
-	fleetFile  = "fleet.key"   // the project's shared age key, if it gave one
-	recordFile = "record.json" // manifest.Envelope of a Record
+	keyFile    = "device-mldsa.key" // ML-DSA-87 seed, hex
+	ageFile    = "age-pq.key"       // AGE-SECRET-KEY-PQ-1...
+	fleetFile  = "fleet-pq.key"     // the project's shared age key, if it gave one
+	recordFile = "record.json"      // manifest.Envelope of a Record
 	tokenFile  = "api-token"
 )
+
+func keyParams() mldsa.Parameters { return mldsa.MLDSA87() }
+
+// signOpts separates device signatures from any other use of the keys.
+var signOpts = &mldsa.Options{Context: "ramekin device v1"}
 
 // Identity is a device's keys and, once claimed, its signed record.
 type Identity struct {
 	Dir    string
-	Key    ed25519.PrivateKey
-	Age    *age.X25519Identity
+	Key    *mldsa.PrivateKey
+	Age    *age.HybridIdentity
 	Record *Record // nil until claimed
 	Token  string  // API token, set when claimed
 	// Fleet is the project's shared age key, given at claim time so the
 	// device can install releases published before it was claimed.
-	Fleet *age.X25519Identity
+	Fleet *age.HybridIdentity
 }
 
 // Ensure loads the device's keys from dir, generating any that are missing.
@@ -70,7 +78,7 @@ func Ensure(dir string) (*Identity, error) {
 	}
 	id := &Identity{Dir: dir}
 	seed, err := readOrCreate(filepath.Join(dir, keyFile), func() string {
-		s := make([]byte, ed25519.SeedSize)
+		s := make([]byte, mldsa.PrivateKeySize)
 		rand.Read(s)
 		return hex.EncodeToString(s)
 	})
@@ -78,22 +86,24 @@ func Ensure(dir string) (*Identity, error) {
 		return nil, err
 	}
 	b, err := hex.DecodeString(seed)
-	if err != nil || len(b) != ed25519.SeedSize {
+	if err != nil || len(b) != mldsa.PrivateKeySize {
 		return nil, fmt.Errorf("%s is corrupt", keyFile)
 	}
-	id.Key = ed25519.NewKeyFromSeed(b)
+	if id.Key, err = mldsa.NewPrivateKey(keyParams(), b); err != nil {
+		return nil, fmt.Errorf("%s: %w", keyFile, err)
+	}
 	ak, err := readOrCreate(filepath.Join(dir, ageFile), func() string {
-		k, _ := age.GenerateX25519Identity()
+		k, _ := age.GenerateHybridIdentity()
 		return k.String()
 	})
 	if err != nil {
 		return nil, err
 	}
-	if id.Age, err = age.ParseX25519Identity(ak); err != nil {
+	if id.Age, err = age.ParseHybridIdentity(ak); err != nil {
 		return nil, fmt.Errorf("%s: %w", ageFile, err)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, fleetFile)); err == nil {
-		if id.Fleet, err = age.ParseX25519Identity(strings.TrimSpace(string(b))); err != nil {
+		if id.Fleet, err = age.ParseHybridIdentity(strings.TrimSpace(string(b))); err != nil {
 			return nil, fmt.Errorf("%s: %w", fleetFile, err)
 		}
 	}
@@ -111,7 +121,7 @@ func (id *Identity) SaveFleetKey(encrypted []byte) error {
 	if err != nil {
 		return err
 	}
-	k, err := age.ParseX25519Identity(strings.TrimSpace(string(b)))
+	k, err := age.ParseHybridIdentity(strings.TrimSpace(string(b)))
 	if err != nil {
 		return fmt.Errorf("fleet key: %w", err)
 	}
@@ -134,14 +144,18 @@ func readOrCreate(path string, gen func() string) (string, error) {
 	return v, writeFile(path, []byte(v+"\n"))
 }
 
-// PublicKey is the device's Ed25519 public key, base64.
+// PublicKey is the device's ML-DSA-87 public key, base64.
 func (id *Identity) PublicKey() string {
-	return base64.StdEncoding.EncodeToString(id.Key.Public().(ed25519.PublicKey))
+	return base64.StdEncoding.EncodeToString(id.Key.PublicKey().Bytes())
 }
 
 // Sign signs b with the device key.
 func (id *Identity) Sign(b []byte) string {
-	return base64.StdEncoding.EncodeToString(ed25519.Sign(id.Key, b))
+	sig, err := id.Key.Sign(rand.Reader, b, signOpts)
+	if err != nil {
+		return "" // can't happen: Sign fails only on a bad context
+	}
+	return base64.StdEncoding.EncodeToString(sig)
 }
 
 // Load reads the signed record, if any, and checks it against the project
@@ -211,12 +225,16 @@ func (id *Identity) Claim(envelope []byte, token string, v signature.Verifier, h
 
 // Verify checks a device's signature (from SignatureHeader) over b.
 func Verify(publicKey string, b []byte, sig string) error {
-	pub, err := base64.StdEncoding.DecodeString(publicKey)
-	if err != nil || len(pub) != ed25519.PublicKeySize {
+	raw, err := base64.StdEncoding.DecodeString(publicKey)
+	if err != nil {
 		return errors.New("invalid device public key")
 	}
+	pub, err := mldsa.NewPublicKey(keyParams(), raw)
+	if err != nil {
+		return errors.New("invalid device public key (devices from older ramekin releases must be claimed again)")
+	}
 	s, err := base64.StdEncoding.DecodeString(sig)
-	if err != nil || !ed25519.Verify(pub, b, s) {
+	if err != nil || mldsa.Verify(pub, b, s, signOpts) != nil {
 		return errors.New("signature does not match the device's key")
 	}
 	return nil

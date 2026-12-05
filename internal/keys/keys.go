@@ -1,14 +1,10 @@
-// Package keys manages the signing keypair (PEM, compatible with
-// `apptainer sign --key` / `apptainer verify --key`) and age encryption keys.
+// Package keys manages the signing keypair (hybrid ECDSA P-384 and
+// ML-DSA-87 PEM files) and age encryption keys (post-quantum hybrid).
 package keys
 
 import (
 	"bufio"
 	"bytes"
-	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -16,21 +12,13 @@ import (
 	"strings"
 
 	"filippo.io/age"
-	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 )
 
-// GenerateSigning writes a new ECDSA P-256 keypair as PEM files.
+// GenerateSigning writes a new hybrid keypair (ECDSA P-384 and ML-DSA-87,
+// see hybrid.go) as PEM files.
 func GenerateSigning(privPath, pubPath string) error {
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return err
-	}
-	privPEM, err := cryptoutils.MarshalPrivateKeyToPEM(priv)
-	if err != nil {
-		return err
-	}
-	pubPEM, err := cryptoutils.MarshalPublicKeyToPEM(priv.Public())
+	privPEM, pubPEM, err := generateHybrid()
 	if err != nil {
 		return err
 	}
@@ -40,8 +28,9 @@ func GenerateSigning(privPath, pubPath string) error {
 	return writeNew(pubPath, pubPEM, 0o644)
 }
 
-// LoadSigner loads a PEM private key. The env var RAMEKIN_SIGNING_KEY, when
-// set, holds the PEM contents and takes precedence (useful in CI).
+// LoadSigner loads a hybrid private key file (see hybrid.go). The env var
+// RAMEKIN_SIGNING_KEY, when set, holds the PEM contents and takes
+// precedence (useful in CI). It returns a *HybridSigner.
 func LoadSigner(path string) (signature.Signer, error) {
 	b := []byte(os.Getenv("RAMEKIN_SIGNING_KEY"))
 	if len(b) == 0 {
@@ -50,25 +39,28 @@ func LoadSigner(path string) (signature.Signer, error) {
 			return nil, fmt.Errorf("signing key: %w (generate one with `ramekin keys generate`)", err)
 		}
 	}
-	priv, err := cryptoutils.UnmarshalPEMToPrivateKey(b, cryptoutils.SkipPassword)
+	s, err := parseHybridSigner(b)
 	if err != nil {
 		return nil, fmt.Errorf("signing key: %w", err)
 	}
-	return signature.LoadSigner(priv, crypto.SHA256)
+	return s, nil
 }
 
-// LoadVerifier parses a PEM public key.
+// LoadVerifier parses a hybrid public key file (see hybrid.go). It returns
+// a *HybridVerifier, which requires both signatures.
 func LoadVerifier(pemBytes []byte) (signature.Verifier, error) {
-	pub, err := cryptoutils.UnmarshalPEMToPublicKey(pemBytes)
+	v, err := parseHybridVerifier(pemBytes)
 	if err != nil {
 		return nil, fmt.Errorf("signing public key: %w", err)
 	}
-	return signature.LoadVerifier(pub, crypto.SHA256)
+	return v, nil
 }
 
-// GenerateAge writes a new age X25519 identity and returns its recipient.
+// GenerateAge writes a new age identity and returns its recipient. It's a
+// post-quantum hybrid one (ML-KEM-768 and X25519), since X25519 alone is a
+// 256-bit curve.
 func GenerateAge(path string) (string, error) {
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return "", err
 	}
@@ -113,9 +105,9 @@ func ParseRecipients(inline []string, file string) ([]age.Recipient, error) {
 		if l == "" || strings.HasPrefix(l, "#") {
 			continue
 		}
-		r, err := age.ParseX25519Recipient(l)
+		r, err := age.ParseHybridRecipient(l)
 		if err != nil {
-			return nil, fmt.Errorf("recipient %q: %w", l, err)
+			return nil, fmt.Errorf("recipient %q: %w (only post-quantum recipients, age1pq1..., are accepted: make new keys with `ramekin keys generate`)", l, err)
 		}
 		out = append(out, r)
 	}

@@ -143,7 +143,7 @@ func deviceClaim(ctx context.Context, args []string) error {
 	if !*noFleetKey {
 		// Encrypted to the device's own age key, so only it can read it.
 		if k, err := keys.ReadAgeIdentity(p.Path("keys/fleet.agekey")); err == nil {
-			rcpt, err := age.ParseX25519Recipient(info.AgeRecipient)
+			rcpt, err := age.ParseHybridRecipient(info.AgeRecipient)
 			if err != nil {
 				return fmt.Errorf("device age key: %w", err)
 			}

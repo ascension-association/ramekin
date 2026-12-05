@@ -83,8 +83,14 @@ func main() {
 	// official firmware until claimed); fwVerifier checks firmware.
 	var verifier signature.Verifier
 	if cfg.SigningPubKey != "" {
-		if verifier, err = keys.LoadVerifier([]byte(cfg.SigningPubKey)); err != nil {
-			logger.Fatal(err)
+		// A project key this ramekind can't use (one from an older ramekin,
+		// ECDSA P-256 alone) leaves the device unclaimed, so it can be
+		// claimed again with the project's new keys, rather than stuck.
+		v, err := keys.LoadVerifier([]byte(cfg.SigningPubKey))
+		if err != nil {
+			logger.Printf("project signing key: %v; the device is unclaimed until claimed again", err)
+		} else {
+			verifier = v
 		}
 	}
 	fwVerifier := verifier
@@ -202,7 +208,7 @@ func main() {
 			ids = append(ids, ident.Fleet)
 		}
 		if cfg.AgeIdentity != "" {
-			if old, err := age.ParseX25519Identity(cfg.AgeIdentity); err == nil {
+			if old, err := age.ParseHybridIdentity(cfg.AgeIdentity); err == nil {
 				ids = append(ids, old)
 			}
 		}
@@ -213,7 +219,7 @@ func main() {
 		}
 		logger.Printf("device %s (claimed, hardware %s)", name, hw)
 	case cfg.AgeIdentity != "":
-		ageID, err = age.ParseX25519Identity(cfg.AgeIdentity)
+		ageID, err = age.ParseHybridIdentity(cfg.AgeIdentity)
 		if err != nil {
 			logger.Fatalf("age_identity: %v", err)
 		}

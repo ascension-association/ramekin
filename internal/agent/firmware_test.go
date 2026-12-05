@@ -216,7 +216,7 @@ func TestFirmwareFromChannel(t *testing.T) {
 	h := newChannelHost(t)
 	g := &fakeGokrazy{}
 	f := newFirmware(t, g, "1", bootedFrom(t, "2", "2"), nil)
-	f.URL, f.Verifier, f.Identity = h.srv.URL+"/fw", h.signer, h.id
+	f.URL, f.Verifier, f.Identity = h.srv.URL+"/fw", h.verify, h.id
 
 	publish := func(version string) {
 		h.mu.Lock()
@@ -270,7 +270,7 @@ func TestOfficialFirmwareIsPlain(t *testing.T) {
 	h := newChannelHost(t)
 	g := &fakeGokrazy{}
 	f := newFirmware(t, g, "1", bootedFrom(t, "2", "2"), nil)
-	f.URL, f.Verifier = h.srv.URL+"/fw", h.signer // no age identity: not claimed
+	f.URL, f.Verifier = h.srv.URL+"/fw", h.verify // no age identity: not claimed
 	var parts []manifest.Part
 	for _, name := range []string{"boot", "root"} {
 		content := name + " of 2"
