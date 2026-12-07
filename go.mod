@@ -1,20 +1,21 @@
 module github.com/ascension-association/ramekin
 
-go 1.27
+go 1.27.4
 
 require (
-	filippo.io/age v1.3.2
-	github.com/gokrazy/updater v0.0.0-20260620140544-0a84d8ab3878
+	filippo.io/age v1.4.0
+	github.com/gokrazy/updater v0.0.0-20261116075426-e284d6734437
 	github.com/google/go-containerregistry v0.22.1
-	github.com/sigstore/sigstore v1.11.2
+	github.com/sigstore/sigstore v1.11.4
 	github.com/sylabs/sif/v2 v2.24.2
-	golang.org/x/image v0.47.0
+	golang.org/x/image v0.48.0
 	golang.org/x/sys v0.50.0
 	gopkg.in/yaml.v3 v3.0.1
 	rsc.io/qr v0.2.0
 )
 
 require (
+	filippo.io/edwards25519 v1.2.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
