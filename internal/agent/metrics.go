@@ -19,12 +19,20 @@ type Metrics struct {
 	DiskUsed   uint64  `json:"disk_used_bytes"` // the filesystem holding the data directory
 	DiskTotal  uint64  `json:"disk_total_bytes"`
 	UptimeSec  float64 `json:"uptime_seconds"`
+
+	Net []NetPort `json:"net,omitempty"` // physical network ports
+	// SoftnetDropped counts packets the kernel dropped since boot because a
+	// CPU's input backlog was full; SoftnetSqueezed, the times it stopped
+	// taking packets in with some still waiting.
+	SoftnetDropped  uint64 `json:"softnet_dropped"`
+	SoftnetSqueezed uint64 `json:"softnet_squeezed"`
 }
 
 // Sampler measures CPU use in the background (it needs two readings of
 // /proc/stat) and reads memory and disk use on demand.
 type Sampler struct {
 	Proc string // default /proc
+	Sys  string // default /sys
 	Disk string // path on the filesystem to report
 
 	mu          sync.Mutex
@@ -87,6 +95,14 @@ func (m *Sampler) Snapshot() *Metrics {
 	}
 	if m.Disk != "" {
 		r.DiskTotal, r.DiskUsed = diskUsage(m.Disk)
+	}
+	sys := m.Sys
+	if sys == "" {
+		sys = "/sys"
+	}
+	r.Net = netPorts(sys)
+	if b, err := os.ReadFile(m.proc() + "/net/softnet_stat"); err == nil {
+		r.SoftnetDropped, r.SoftnetSqueezed = parseSoftnet(b)
 	}
 	return &r
 }
