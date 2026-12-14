@@ -37,6 +37,7 @@ func init() {
 		{"logs", "<device> [-f]", "show a device's container and agent logs", cmdLogs},
 		{"status", "<device>", "show what a device is running", cmdStatus},
 		{"ps", "<device> [--kernel]", "list the processes running on a device", cmdPs},
+		{"support", "<device> [--no-redact]", "collect a device's status, settings, processes and logs into one file to share, redacted", cmdSupport},
 		{"restart", "<device>", "restart a device's container", cmdRestart},
 		{"rollback", "<device> [version]", "switch a device to its previous (or an earlier kept) release, health-checked first", cmdRollback},
 		{"publish", "--version V [--channel C]", "scan, sign, encrypt and upload a release, then update a channel", cmdPublish},
