@@ -127,6 +127,17 @@ type Health struct {
 	// before Timeout elapses (e.g. ["pg_isready", "-h", "127.0.0.1"]).
 	Exec    []string `json:"exec,omitempty"`
 	Timeout Duration `json:"timeout,omitempty"`
+	// Interval is how often the probes run again while the app runs, so an
+	// app that hangs without exiting is restarted. Zero means 30s; negative
+	// turns it off.
+	Interval Duration `json:"interval,omitempty"`
+	// Failures is how many probes in a row must fail before the app is
+	// restarted; zero means 3.
+	Failures int `json:"failures,omitempty"`
+	// RebootAfter, if more than zero, reboots the device once the app has
+	// been restarted this many times in a row for failing its probes, at
+	// most once an hour.
+	RebootAfter int `json:"reboot_after,omitempty"`
 }
 
 func (d *Device) applyDefaults() {
@@ -176,6 +187,9 @@ func (d *Device) validate() error {
 		if d.AgeIdentity == "" && !d.Fleet() {
 			return errors.New("age_identity is required when updates are enabled")
 		}
+	}
+	if d.Health.Failures < 0 || d.Health.RebootAfter < 0 {
+		return errors.New("health.failures and health.reboot_after can't be negative")
 	}
 	if len(d.Health.Exec) > 0 && d.Health.Exec[0] == "" {
 		return errors.New("health.exec: command must not be empty")

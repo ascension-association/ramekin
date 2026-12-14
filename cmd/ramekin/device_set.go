@@ -37,6 +37,9 @@ func deviceSet(ctx context.Context, args []string) error {
 	healthExec := fl.String("health-exec", "", "command run inside the container that must exit 0, e.g. \"pg_isready -h 127.0.0.1\" (\"\" to remove)")
 	grace := fl.Duration("health-grace", 0, "how long a new container must stay up before probing")
 	timeout := fl.Duration("health-timeout", 0, "how long the probes may take to pass")
+	healthInterval := fl.Duration("health-interval", 0, "how often the probes run again while the app runs, restarting it if they keep failing (0: 30s; negative: off)")
+	healthFailures := fl.Int("health-failures", 0, "how many probes in a row must fail while running before the app is restarted (0: 3)")
+	rebootAfter := fl.Int("health-reboot-after", 0, "reboot the device after this many restarts in a row for failed probes, at most once an hour (0: never)")
 	updates := fl.String("updates", "", "on: follow the release channel (its URL comes from this project's releases.github); off: only accept pushes")
 	updateURL := fl.String("update-url", "", "directory of channel manifests to download from (default: this project's GitHub release channels)")
 	channel := fl.String("channel", "", "release channel to follow")
@@ -115,6 +118,15 @@ func deviceSet(ctx context.Context, args []string) error {
 	}
 	if set["health-timeout"] {
 		dev.Health.Timeout = config.Duration(*timeout)
+	}
+	if set["health-interval"] {
+		dev.Health.Interval = config.Duration(*healthInterval)
+	}
+	if set["health-failures"] {
+		dev.Health.Failures = *healthFailures
+	}
+	if set["health-reboot-after"] {
+		dev.Health.RebootAfter = *rebootAfter
 	}
 	if set["channel"] {
 		dev.Update.Channel = *channel

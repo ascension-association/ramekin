@@ -22,6 +22,60 @@ type Health struct {
 	Timeout   time.Duration
 	// Poll is the probe interval; zero means 2s.
 	Poll time.Duration
+	// Interval is how often a running container is probed again after it
+	// passed (see Watch): a container can hang without exiting. Zero means
+	// 30s; negative turns it off.
+	Interval time.Duration
+	// Failures is how many probes in a row must fail before Watch reports
+	// the container unhealthy; zero means 3.
+	Failures int
+}
+
+// probes reports whether there is anything to probe.
+func (h Health) probes() bool { return h.HTTP != "" || h.TCP != "" || len(h.Exec) > 0 }
+
+// Watch probes a running container every Interval, after Grace, and
+// returns the last error once Failures probes in a row have failed. It
+// returns nil when ctx ends or the container exits, and at once when
+// there's nothing to probe or watching is off. onPass runs after each
+// probe that passes.
+func (h Health) Watch(ctx context.Context, p Process, onPass func()) error {
+	interval, failures := h.Interval, h.Failures
+	if interval == 0 {
+		interval = 30 * time.Second
+	}
+	if failures <= 0 {
+		failures = 3
+	}
+	if interval < 0 || !h.probes() {
+		return nil
+	}
+	wait := h.Grace
+	failed := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-p.Done():
+			return nil
+		case <-time.After(wait):
+		}
+		wait = interval
+		err := h.probe(ctx, p)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err == nil {
+			failed = 0
+			if onPass != nil {
+				onPass()
+			}
+			continue
+		}
+		if failed++; failed >= failures {
+			return err
+		}
+	}
 }
 
 func (h Health) Check(ctx context.Context, p Process) error {
@@ -32,7 +86,7 @@ func (h Health) Check(ctx context.Context, p Process) error {
 		return ctx.Err()
 	case <-time.After(h.Grace):
 	}
-	if h.HTTP == "" && h.TCP == "" && len(h.Exec) == 0 {
+	if !h.probes() {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.Timeout)

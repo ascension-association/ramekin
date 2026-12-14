@@ -5,10 +5,13 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -387,5 +390,85 @@ func TestBootHoldsRollbackOnFirmwareTestBoot(t *testing.T) {
 	st := s.State()
 	if st.Current.Version != "v2" || len(st.Bad) != 0 || s.BootHealthy() {
 		t.Fatalf("app rolled back or reported healthy: %+v healthy=%v", st, s.BootHealthy())
+	}
+}
+
+// An app that hangs without exiting stops passing its health check: it's
+// restarted, and after RebootAfter restarts in a row the device reboots,
+// but not again within the hour.
+func TestUnhealthyAppIsRestartedThenRebooted(t *testing.T) {
+	var healthy atomic.Bool
+	healthy.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !healthy.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer srv.Close()
+	var reboots atomic.Int32
+	dir := t.TempDir()
+	rt := &fakeRuntime{}
+	s, err := NewSupervisor(SupervisorOptions{
+		DataDir: dir,
+		Start:   rt.start,
+		Verify:  func(context.Context, string) error { return nil },
+		Health: Health{
+			Grace: 10 * time.Millisecond, HTTP: srv.URL, Timeout: time.Second, Poll: time.Millisecond,
+			Interval: 10 * time.Millisecond, Failures: 2,
+		},
+		RestartDelay: time.Millisecond,
+		RebootAfter:  2,
+		Reboot:       func() error { reboots.Add(1); return nil },
+		Log:          log.New(io.Discard, "", 0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Shutdown)
+	if err := s.Install(context.Background(), stage(t, dir, "v1"), Release{Version: "v1", SHA256: "s1"}, false); err != nil {
+		t.Fatal(err)
+	}
+	started := func() int { rt.mu.Lock(); defer rt.mu.Unlock(); return len(rt.procs) }
+
+	// Healthy: left alone.
+	time.Sleep(100 * time.Millisecond)
+	if n := started(); n != 1 {
+		t.Fatalf("a healthy app was started %d times, want 1", n)
+	}
+
+	// Hung: restarted, then the device reboots once.
+	healthy.Store(false)
+	waitFor(t, func() bool { return started() >= 4 })
+	if n := reboots.Load(); n != 1 {
+		t.Fatalf("rebooted %d times after 3 restarts, want once (no more within the hour)", n)
+	}
+	if a := s.App(); !strings.HasPrefix(a.LastExit, "unhealthy: ") || a.Restarts == 0 {
+		t.Fatalf("app status = %+v, want restarts for being unhealthy", a)
+	}
+
+	// Well again: no more restarts.
+	healthy.Store(true)
+	time.Sleep(150 * time.Millisecond) // a restart in flight settles
+	n := started()
+	time.Sleep(150 * time.Millisecond)
+	if started() != n {
+		t.Fatal("a healthy app kept being restarted")
+	}
+}
+
+func TestHealthWatchOff(t *testing.T) {
+	p := &fakeProc{done: make(chan struct{})}
+	// Nothing to probe, or watching turned off: Watch returns at once.
+	for _, h := range []Health{{}, {HTTP: "http://127.0.0.1:1", Interval: -1}} {
+		done := make(chan error, 1)
+		go func() { done <- h.Watch(context.Background(), p, nil) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("%+v: %v", h, err)
+			}
+		case <-time.After(time.Second):
+			t.Errorf("%+v: Watch didn't return", h)
+		}
 	}
 }
