@@ -1,9 +1,10 @@
 <img width="300" height="300" alt="ramekin-logo" src="https://github.com/user-attachments/assets/e01a5f6e-1994-4a81-bebd-443445d43709" />
 
 # Ramekin
+
 Secure application development, deployment, and update platform
 
-> **ramekin** (*noun*, /ˈræm.ɪ.kɪn/): a small dish for baking and serving a single portion.
+> **ramekin** (_noun_, /ˈræm.ɪ.kɪn/): a small dish for baking and serving a single portion.
 >
 > That's the idea behind the name: each device is a small container that holds one app and serves it, and nothing else.
 
@@ -40,7 +41,7 @@ ramekin --dashboard                         # http://127.0.0.1:8099/, opened in 
 
 <img src="docs/dashboard-demo.svg" alt="Example of the Ramekin fleet dashboard: three device cards, garage-02 unhealthy because its app isn't running, porch-03 offline with its disk nearly full, and kitchen-01 healthy. Each card lists the running release and two earlier ones with Switch buttons, plus CPU, memory and disk meters." width="100%">
 
-*Example with sample data: a three-device fleet. Devices with problems are listed first.*
+_Example with sample data: a three-device fleet. Devices with problems are listed first._
 
 What each device card shows, switching versions, and how the dashboard stays secure are covered in [Ship to a fleet of devices](https://github.com/ascension-association/ramekin/wiki/Ship-to-a-fleet-of-devices#fleet-dashboard).
 
@@ -68,20 +69,24 @@ later has this API; on older firmware the variable isn't set.
 Guides and reference live in the [wiki](https://github.com/ascension-association/ramekin/wiki). You don't need any of them to get started.
 
 **Getting started**
+
 - [Quick start](https://github.com/ascension-association/ramekin/wiki/Quick-start)
 
 **Examples**
+
 - [Web Page Example](https://github.com/ascension-association/ramekin/wiki/Web-Page-Example)
 - [Advanced Example](https://github.com/ascension-association/ramekin/wiki/Advanced-Example)
 - [Persistent Overlay Example](https://github.com/ascension-association/ramekin/wiki/Persistent-Overlay-Example)
 
 **How it works**
+
 - [How Ramekin works](https://github.com/ascension-association/ramekin/wiki/How-Ramekin-works)
 - [How updates and automatic rollback work](https://github.com/ascension-association/ramekin/wiki/How-updates-and-automatic-rollback-work)
 - [Security model](https://github.com/ascension-association/ramekin/wiki/Security-model)
 - [Limitations and notes](https://github.com/ascension-association/ramekin/wiki/Limitations-and-notes)
 
 **Shipping and devices**
+
 - [Ship to a fleet of devices](https://github.com/ascension-association/ramekin/wiki/Ship-to-a-fleet-of-devices)
 - [Official firmware for your board](https://github.com/ascension-association/ramekin/wiki/Official-firmware-for-your-board)
 - [Fleet image, claiming and firmware updates](https://github.com/ascension-association/ramekin/wiki/Fleet-image-claiming-and-firmware-updates)
@@ -91,9 +96,11 @@ Guides and reference live in the [wiki](https://github.com/ascension-association
 - [Already have a gokrazy device?](https://github.com/ascension-association/ramekin/wiki/Already-have-a-gokrazy-device)
 
 **Building images**
+
 - [Building with a definition file or a persistent overlay](https://github.com/ascension-association/ramekin/wiki/Building-with-a-definition-file-or-a-persistent-overlay)
 - [Converting a Dockerfile or container image](https://github.com/ascension-association/ramekin/wiki/Converting-a-Dockerfile-or-container-image)
 - [Vulnerability scanning and alerts](https://github.com/ascension-association/ramekin/wiki/Vulnerability-scanning-and-alerts)
 
 **Project**
+
 - [Contributing](https://github.com/ascension-association/ramekin/wiki/Contributing)

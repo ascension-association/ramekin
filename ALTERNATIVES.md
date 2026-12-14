@@ -12,15 +12,15 @@ This page describes tools that solve some of the same problems, so you can choos
 
 ## At a glance
 
-| | Device OS | App format | OS updates | App updates | Fleet server | Shell on the device |
-|---|---|---|---|---|---|---|
-| **Ramekin** | gokrazy | One Apptainer SIF | A/B, health-checked | Health-checked, automatic rollback | None (GitHub) | No (and optional in the app's container) |
-| **Mender** | Your Yocto or Debian build | Files, packages, containers | A/B | Update modules | Mender server or hosted | Yes |
-| **balena** | balenaOS | Docker containers | A/B | Container images, deltas | balenaCloud or openBalena | Yes |
-| **Torizon** | Torizon OS | Docker containers | OSTree | Container images | Torizon Cloud | Yes |
-| **Ubuntu Core** | Ubuntu Core | Snaps | Transactional | Snaps | Snap Store | Optional |
-| **Talos + Omni** | Talos Linux | Kubernetes workloads | A/B | Kubernetes | Omni | No |
-| **RAUC / SWUpdate** | Your own build | Your choice | A/B or single copy | Your choice | Optional (such as hawkBit) | Usually |
+|                     | Device OS                  | App format                  | OS updates          | App updates                        | Fleet server               | Shell on the device                      |
+| ------------------- | -------------------------- | --------------------------- | ------------------- | ---------------------------------- | -------------------------- | ---------------------------------------- |
+| **Ramekin**         | gokrazy                    | One Apptainer SIF           | A/B, health-checked | Health-checked, automatic rollback | None (GitHub)              | No (and optional in the app's container) |
+| **Mender**          | Your Yocto or Debian build | Files, packages, containers | A/B                 | Update modules                     | Mender server or hosted    | Yes                                      |
+| **balena**          | balenaOS                   | Docker containers           | A/B                 | Container images, deltas           | balenaCloud or openBalena  | Yes                                      |
+| **Torizon**         | Torizon OS                 | Docker containers           | OSTree              | Container images                   | Torizon Cloud              | Yes                                      |
+| **Ubuntu Core**     | Ubuntu Core                | Snaps                       | Transactional       | Snaps                              | Snap Store                 | Optional                                 |
+| **Talos + Omni**    | Talos Linux                | Kubernetes workloads        | A/B                 | Kubernetes                         | Omni                       | No                                       |
+| **RAUC / SWUpdate** | Your own build             | Your choice                 | A/B or single copy  | Your choice                        | Optional (such as hawkBit) | Usually                                  |
 
 ## Updaters
 
@@ -67,12 +67,14 @@ These install a new OS image on a device safely. You build the OS and, in most c
 ## Choosing
 
 **Ramekin fits best when:**
+
 - each device runs one app, in any language;
 - you want almost nothing on the device for an attacker to use;
 - updates must check the app's health and roll back on their own;
 - you don't want to run or pay for a fleet server.
 
 **Another tool fits better when you need:**
+
 - **more boards:** balena, Mender, Ubuntu Core and the Yocto-based stacks support far more;
 - **several containers per device:** balena, Torizon or FoundriesFactory;
 - **smaller downloads:** OSTree-based systems, balena and Mender offer delta updates;
