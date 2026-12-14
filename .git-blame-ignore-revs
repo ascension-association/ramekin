@@ -1,0 +1,5 @@
+# Commits git blame skips (GitHub reads this file; locally run
+# git config blame.ignoreRevsFile .git-blame-ignore-revs).
+
+# Check formatting on every commit: Prettier, gofmt and go mod tidy (#9)
+5636b1dc54f7109365e18aaabeee4ffb5bb4b8a6
