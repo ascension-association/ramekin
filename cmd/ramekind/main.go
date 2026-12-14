@@ -153,10 +153,22 @@ func main() {
 			Exec:      cfg.Health.Exec,
 			ExecProbe: container.Exec,
 			Timeout:   time.Duration(cfg.Health.Timeout),
+			Interval:  time.Duration(cfg.Health.Interval),
+			Failures:  cfg.Health.Failures,
 		},
 		StopTimeout:  time.Duration(cfg.Container.StopTimeout),
 		RestartDelay: time.Duration(cfg.Container.RestartDelay),
-		Log:          logger,
+		RebootAfter:  cfg.Health.RebootAfter,
+		Reboot: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			g, err := agent.LocalGokrazy(ctx)
+			if err != nil {
+				return err
+			}
+			return g.Reboot(ctx)
+		},
+		Log: logger,
 	})
 	if err != nil {
 		logger.Fatal(err)

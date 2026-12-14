@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,7 +38,13 @@ type SupervisorOptions struct {
 	Health       Health
 	StopTimeout  time.Duration
 	RestartDelay time.Duration
-	Log          *log.Logger
+	// RebootAfter, if more than zero, reboots the device (with Reboot)
+	// when the app was restarted this many times in a row for failing its
+	// health check while running: something outside it, such as a driver
+	// or the network stack, may be stuck. At most once an hour.
+	RebootAfter int
+	Reboot      func() error
+	Log         *log.Logger
 	// OnChange is called (without locks held) after every state transition.
 	OnChange func(State)
 }
@@ -363,7 +370,37 @@ func (s *Supervisor) gc() {
 	}
 }
 
-// runner keeps one release running, restarting it with backoff when it exits.
+// healthRebootPath records when the device last rebooted for an unhealthy
+// app, so a fault a reboot doesn't fix can't keep the device rebooting.
+func (s *Supervisor) healthRebootPath() string {
+	return filepath.Join(s.o.DataDir, "health-reboot")
+}
+
+// minHealthRebootGap is the least time between reboots for an unhealthy app.
+const minHealthRebootGap = time.Hour
+
+// rebootForHealth reboots the device after restarts in a row for failed
+// health checks, unless it did so less than minHealthRebootGap ago.
+func (s *Supervisor) rebootForHealth(restarts int) {
+	if s.o.RebootAfter <= 0 || restarts < s.o.RebootAfter || s.o.Reboot == nil {
+		return
+	}
+	if fi, err := os.Stat(s.healthRebootPath()); err == nil && time.Since(fi.ModTime()) < minHealthRebootGap {
+		s.o.Log.Printf("the app is still unhealthy after %d restarts, but the device rebooted for it less than %v ago; not rebooting again", restarts, minHealthRebootGap)
+		return
+	}
+	if err := os.WriteFile(s.healthRebootPath(), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+		s.o.Log.Printf("health reboot: %v", err)
+		return
+	}
+	s.o.Log.Printf("the app is still unhealthy after %d restarts; rebooting the device", restarts)
+	if err := s.o.Reboot(); err != nil {
+		s.o.Log.Printf("reboot: %v", err)
+	}
+}
+
+// runner keeps one release running, restarting it with backoff when it
+// exits, or when it stops passing its health check (Health.Watch).
 type runner struct {
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -381,6 +418,7 @@ func (s *Supervisor) supervise(rel *Release, proc Process) *runner {
 		defer close(r.done)
 		defer s.setApp(func(a *AppStatus) { a.Running, a.Since = false, time.Now().UTC() })
 		delay := base
+		var unhealthy atomic.Int32 // restarts in a row for failed health checks
 		for {
 			if proc == nil {
 				p, err := s.o.Start(rel.Path)
@@ -393,8 +431,16 @@ func (s *Supervisor) supervise(rel *Release, proc Process) *runner {
 			started := time.Now()
 			if proc != nil {
 				s.setApp(func(a *AppStatus) { a.Running, a.Since = true, started.UTC() })
+				wctx, wcancel := context.WithCancel(ctx)
+				sick := make(chan error, 1)
+				go func(p Process) {
+					if err := s.o.Health.Watch(wctx, p, func() { unhealthy.Store(0) }); err != nil {
+						sick <- err
+					}
+				}(proc)
 				select {
 				case <-ctx.Done():
+					wcancel()
 					proc.Stop(s.o.StopTimeout)
 					return
 				case <-proc.Done():
@@ -404,7 +450,17 @@ func (s *Supervisor) supervise(rel *Release, proc Process) *runner {
 						a.Restarts++
 						a.LastExit = fmt.Sprint(proc.Err())
 					})
+				case err := <-sick:
+					s.o.Log.Printf("container %s stopped passing its health check (%v); restarting it", rel.Version, err)
+					proc.Stop(s.o.StopTimeout)
+					s.setApp(func(a *AppStatus) {
+						a.Running, a.Since = false, time.Now().UTC()
+						a.Restarts++
+						a.LastExit = "unhealthy: " + err.Error()
+					})
+					s.rebootForHealth(int(unhealthy.Add(1)))
 				}
+				wcancel()
 				proc = nil
 			}
 			if time.Since(started) > 5*time.Minute {
