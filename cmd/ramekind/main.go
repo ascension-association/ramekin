@@ -107,13 +107,14 @@ func main() {
 	// The agent socket: an API for the app, inside its container only. /tmp
 	// is a tmpfs on gokrazy.
 	leds := agent.NewLEDs("/sys/class/leds", logger)
+	var versions agent.VersionSource // set once the supervisor and firmware exist
 	agentDir := filepath.Join(os.TempDir(), "ramekin-agent")
 	if ln, err := agent.ListenAgentSocket(filepath.Join(agentDir, container.AgentSocketName)); err != nil {
 		logger.Printf("WARNING: agent socket: %v (the app can't use the board's LEDs)", err)
 		agentDir = ""
 	} else {
 		go func() {
-			if err := agent.ServeAgentSocket(ln, leds.Handler()); err != nil {
+			if err := agent.ServeAgentSocket(ln, agent.AgentHandler(leds.Handler(), &versions)); err != nil {
 				logger.Printf("agent socket: %v", err)
 			}
 		}()
@@ -303,6 +304,16 @@ func main() {
 			Firmware: fw, Sign: sign, Log: logger,
 		}
 	}
+
+	versions.Set(func() agent.Versions {
+		v := agent.Versions{Ramekind: agent.RamekindVersion(), Channel: cfg.Update.Channel}
+		if cur := sup.State().Current; cur != nil {
+			v.Release = cur.Version
+		}
+		st := fw.Status()
+		v.Firmware, v.FirmwarePending = st.Version, st.Pending
+		return v
+	})
 
 	api := &agent.API{
 		Sup: sup, Upd: upd, Logs: logs, Metrics: metrics, Token: token, Device: name, UUID: deviceUUID,
