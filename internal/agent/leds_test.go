@@ -57,7 +57,11 @@ func TestLEDs(t *testing.T) {
 	l.Set("red:power", LEDBlink)
 	seen := map[string]bool{}
 	for deadline := time.Now().Add(2 * time.Second); len(seen) < 2 && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-		seen[read(t, dir, "red:power", "brightness")] = true
+		// The blinker truncates the file before writing it, so a read can
+		// catch it empty: that's neither on nor off.
+		if b := read(t, dir, "red:power", "brightness"); b != "" {
+			seen[b] = true
+		}
 	}
 	if !seen["0"] || !seen["1"] {
 		t.Errorf("blink: saw %v", seen)
