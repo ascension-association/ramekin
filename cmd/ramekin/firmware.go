@@ -114,11 +114,15 @@ func firmwareInit(args []string) error {
 			return err
 		}
 		// Keep the source device's app settings (health checks, container,
-		// channel), unless overridden by flags; drop its identity.
+		// channel) and API listen address, unless overridden by flags; drop
+		// its identity.
 		if files, err := deviceFiles(cfg); err == nil {
 			var src config.Device
 			if json.Unmarshal([]byte(files[config.DefaultDevicePath].(string)), &src) == nil {
 				dev.Container = src.Container
+				// A device whose API is closed to the network (a server
+				// on a public address) must stay that way on the fleet.
+				dev.Listen = src.Listen
 				if !set["status-url"] {
 					dev.Update.StatusURL = src.Update.StatusURL
 				}
