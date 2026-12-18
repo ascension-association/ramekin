@@ -45,7 +45,7 @@ _Example with sample data: a three-device fleet. Devices with problems are liste
 
 What each device card shows, switching versions, and how the dashboard stays secure are covered in [Ship to a fleet of devices](https://github.com/ascension-association/ramekin/wiki/Ship-to-a-fleet-of-devices#fleet-dashboard).
 
-## Board LEDs for your app
+## Board LEDs and versions for your app
 
 Containers see `/sys` read-only, so an app can't drive the board's LEDs
 directly. Instead, ramekind serves a small HTTP API on a Unix socket in the
@@ -57,6 +57,17 @@ curl --unix-socket "$RAMEKIN_AGENT_SOCKET" http://agent/v1/leds
 # [{"name":"green:lan","mode":"default"},{"name":"red:power","mode":"default"}]
 curl --unix-socket "$RAMEKIN_AGENT_SOCKET" -X PUT -d '{"mode":"blink"}' http://agent/v1/leds/red:power
 ```
+
+The same socket says what the device runs, for an app to report where
+the device API (often on loopback only) can't be reached (ramekind v0.4.6
+and later):
+
+```sh
+curl --unix-socket "$RAMEKIN_AGENT_SOCKET" http://agent/v1/version
+# {"ramekind":"v0.4.6","release":"0.2.1","channel":"stable","firmware":"1.0.1"}
+```
+
+`firmware_pending` is there while new firmware waits for its test boot.
 
 LED names are the board's (`/sys/class/leds`). `mode` is `default` (what
 the board does on its own, e.g. a heartbeat), `on`, `off` or `blink` (fast).
